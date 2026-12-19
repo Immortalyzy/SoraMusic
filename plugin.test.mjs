@@ -13,14 +13,15 @@ test('YPM entrypoint, settings, confirmed file import and ID reuse', async (t) =
   const env = { ...process.env, HOME: dir, USERPROFILE: dir, APPDATA: dir, XDG_DATA_HOME: dir }
   const file = path.join(dir, 'example.txt')
   writeFileSync(file, 'First Song - Artist\nSecond Song - Artist')
-  const calls = []
+  const calls = [],
+    messages = []
   let confirmed = false
   globalThis.host = {
     dir: fileURLToPath(new URL('./plugin', import.meta.url)),
     setting: (k) => (k === 'importInput' ? file : ''),
     storage: new Map(),
     files: { write: () => {} },
-    ui: { dialog: async () => confirmed, toast: () => {} },
+    ui: { dialog: async () => confirmed, toast: (s) => messages.push(s) },
     cache: {
       invalidate: (paths) =>
         assert.ok(
@@ -62,9 +63,16 @@ test('YPM entrypoint, settings, confirmed file import and ID reuse', async (t) =
     },
   }
   assert.match(await app.testConnection({ settings: {} }), /Node.js/)
-  await app.home()
+  const empty = await app.home()
+  assert.deepEqual(
+    empty.tabs.map((t) => t.title),
+    ['重新同步', '导入歌单', '首次使用说明'],
+  )
+  assert.match(messages[0], /发现/)
+  await app.browse(empty.tabs[0])
+  assert.match(messages.at(-1), /授权/)
   assert.equal((await app.playlists()).length, 0)
-  await app.browse({ page: 'import' })
+  await app.browse(empty.tabs[1])
   assert.equal((await app.playlists()).length, 0)
   confirmed = true
   await app.browse({ page: 'import' })

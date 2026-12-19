@@ -90,6 +90,16 @@ function card(g) {
     saved: !g.mine,
   }
 }
+const guide =
+  '在「设置 → 插件 → SoraMusic」授权账号或填写文件路径，保存后到「发现」页同步或导入歌单。'
+let showedGuide = false
+function syncWarning() {
+  const warnings = notices.filter((s) => !s.endsWith('未授权'))
+  if (warnings.length) return warnings.join(' ｜ ')
+  if (!settings().qqmusic && !settings().netease)
+    return '请先在 SoraMusic 设置中授权至少一个平台账号'
+  return ''
+}
 function render(status) {
   const sections = []
   for (const title of new Set(lists.map((p) => p.group))) {
@@ -99,15 +109,13 @@ function render(status) {
       playlists: lists.filter((p) => p.group === title).map(card),
     })
   }
-  const text = [status, ...notices].filter(Boolean).join(' ｜ ')
-  if (!sections.length || text)
-    sections.unshift({
-      title: text || '欢迎使用 SoraMusic',
-      links: [
-        { title: '同步歌单', subtitle: '在插件设置中授权后同步', page: 'sync-' + Date.now() },
-        { title: '导入歌单', subtitle: '请先在设置中填写路径或链接', page: 'import-' + Date.now() },
-      ],
-    })
+  // YPM 3.1 hides link-only sections and renders action tabs on Discover.
+  const text = status || notices.filter((s) => !s.endsWith('未授权')).join(' ｜ ')
+  if (!status && !sections.length && !showedGuide) {
+    showedGuide = true
+    host.ui.toast(text || guide)
+  }
+  if (text && sections.length) sections[0].title += ' · ' + text
   return {
     title: 'SoraMusic',
     subtitle: text,
@@ -115,6 +123,7 @@ function render(status) {
     tabs: [
       { title: '重新同步', page: 'sync-' + Date.now() },
       { title: '导入歌单', page: 'import-' + Date.now() },
+      ...(!sections.length ? [{ title: '首次使用说明', page: 'help-' + Date.now() }] : []),
     ],
   }
 }
@@ -126,8 +135,10 @@ export async function browse({ page } = {}) {
   let status = ''
   if (page === 'sync' || page?.startsWith('sync-')) {
     await refresh(true)
-    status = notices.some((s) => s.includes('失败')) ? '同步未全部完成' : '已刷新歌单'
-    host.cache.invalidate(['home', 'library', 'playlist', 'browse/import', 'stream'])
+    status = syncWarning() || '已刷新歌单'
+    host.cache.invalidate(['home', 'library', 'playlist', 'browse/import'])
+  } else if (page?.startsWith('help-')) {
+    status = guide
   } else if (page === 'import' || page?.startsWith('import-')) {
     const input = host.setting('importInput').trim(),
       name = host.setting('importName').trim()
