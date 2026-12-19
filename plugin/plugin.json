@@ -1,0 +1,45 @@
+{
+  "id": "musicbridge",
+  "name": "SoraMusic",
+  "repository": "https://github.com/Immortalyzy/SoraMusic",
+  "version": "0.2.0",
+  "minAppVersion": "3.1.0",
+  "description": "聚合本地、QQ 音乐和网易云歌单，按 QQ 音乐 → 网易云音乐 → YouTube Music 的顺序尝试播放。请先允许本机程序并配置账号授权。",
+  "main": "index.js",
+  "icon": "icon.png",
+  "playback": "stream",
+  "permissions": { "network": [], "process": ["node"] },
+  "settings": [
+    {
+      "key": "qqmusic",
+      "type": "boolean",
+      "label": "允许只读复用 QQ 音乐登录",
+      "help": "由 Node.js 读取本机 qqmusic 插件的登录状态，用于读取歌单和播放。关闭时仅尝试公开音源。"
+    },
+    {
+      "key": "netease",
+      "type": "boolean",
+      "label": "允许只读复用网易云登录",
+      "help": "由 Node.js 读取本机 netease 插件的登录状态，用于读取歌单和播放。关闭时仅尝试公开音源。"
+    },
+    {
+      "key": "youtube",
+      "type": "boolean",
+      "label": "启用 YouTube Music 兜底",
+      "help": "两站均无法播放时，调用本机 yt-dlp 搜索曲名、艺人或解析已知视频。"
+    },
+    {
+      "key": "importInput",
+      "type": "text",
+      "label": "导入文件路径或歌单链接",
+      "help": "填写 CSV、TXT、JSON 的绝对路径或 QQ 音乐、网易云歌单网址。保存后点侧栏的「导入歌单」。"
+    },
+    { "key": "importName", "type": "text", "label": "本地歌单名称（可选）" }
+  ],
+  "navigation": [
+    { "builtin": "home" },
+    { "builtin": "liked" },
+    { "title": "同步歌单", "page": "sync" },
+    { "title": "导入歌单", "page": "import" }
+  ]
+}

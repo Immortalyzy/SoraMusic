@@ -1,0 +1,17 @@
+.DS_Store
+*.zip
+*.log
+*.jsonl
+*.csv
+*.pid
+.env*
+node_modules/
+__pycache__/
+plugin-data/
+catalog.js
+local.json
+prefs.json
+storage.json
+settings.json
+logs/
+test-home/
