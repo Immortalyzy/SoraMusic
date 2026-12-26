@@ -18,16 +18,18 @@ test('YPM entrypoint, settings, confirmed file import and ID reuse', async (t) =
   let confirmed = false
   globalThis.host = {
     dir: fileURLToPath(new URL('./plugin', import.meta.url)),
-    setting: (k) => (k === 'importInput' ? file : ''),
+    setting: (k) => (k === 'importInput' ? file : k === 'onlyLocal' ? 'true' : ''),
     storage: new Map(),
     files: { write: () => {} },
     ui: { dialog: async () => confirmed, toast: (s) => messages.push(s) },
     cache: {
       invalidate: (paths) =>
         assert.ok(
-          paths.every((p) =>
-            ['browse', 'home', 'playlist', 'library', 'stream'].includes(p.split('/')[0]),
-          ),
+          [paths]
+            .flat()
+            .every((p) =>
+              ['browse', 'home', 'playlist', 'library', 'stream'].includes(p.split('/')[0]),
+            ),
         ),
     },
     spawn(command, args) {

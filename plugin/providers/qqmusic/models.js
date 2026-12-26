@@ -75,6 +75,7 @@ export function track(raw = {}) {
   }
   return {
     id,
+    subtitle: clean(value.subtitle || value.subTitle || value.sub_title || ''),
     name: clean(value.title || value.name || value.songname) || t('未知歌曲'),
     artists: list(value.singer || value.singers).map(artist),
     album: album(value.album || { mid: value.albummid, name: value.albumname }),

@@ -1,21 +1,5 @@
 export const order = ['qqmusic', 'netease', 'ytmusic']
-const norm = (s) =>
-  s
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '')
-export function match(row, tracks) {
-  const artists = row.artist.split(' / ').map(norm)
-  return tracks.find(
-    (t) =>
-      !t.unavailable &&
-      norm(t.name) === norm(row.name) &&
-      t.artists.some((a) => artists.includes(norm(a.name))) &&
-      (!row.seconds ||
-        !t.duration ||
-        Math.abs(row.seconds - t.duration / 1000) <= Math.max(9, row.seconds * 0.06)),
-  )
-}
+export { match } from './recordings.mjs'
 // Only controlled codes go to disk. Exceptions may contain signed URLs.
 function reason(e) {
   if (e?.name === 'TimeoutError' || e?.killed || e?.code === 'ETIMEDOUT') return 'timeout'
@@ -40,10 +24,28 @@ export async function route(row, backend, attempts = []) {
     const start = Date.now()
     const attempt = { source, lookup: !row.ids[source], stage: 'lookup', reason: 'timeout', ms: 0 }
     attempts.push(attempt)
+    let id = row.ids[source]
     try {
-      const id = row.ids[source] || (await backend.find(source, row))
+      const previous = backend.forced ? null : backend.failures?.get(source, id, row)
+      if (previous) {
+        attempt.cached = true
+        attempt.reason = previous.reason
+        attempt.stage = id ? 'stream' : 'lookup'
+        continue
+      }
+      if (!id) {
+        id = await backend.find(source, row)
+        const stale = id && !backend.forced && backend.failures?.get(source, id, row)
+        if (stale) {
+          attempt.cached = true
+          attempt.reason = stale.reason
+          attempt.stage = 'stream'
+          continue
+        }
+      }
       if (!id) {
         attempt.reason = 'no-match'
+        backend.failures?.set(source, id, row, attempt.reason)
         continue
       }
       attempt.stage = 'stream'
@@ -57,9 +59,11 @@ export async function route(row, backend, attempts = []) {
       if (!row.ids[source]) learned[source] = id
       attempt.stage = 'selected'
       attempt.reason = 'ok'
+      if (source !== 'ytmusic') backend.failures?.clear(source, id, row)
       return { audio, source, attempts, learned }
     } catch (e) {
       attempt.reason = reason(e)
+      if (attempt.stage === 'stream') backend.failures?.set(source, id, row, attempt.reason)
     } finally {
       attempt.ms = Math.max(0, Date.now() - start)
     }

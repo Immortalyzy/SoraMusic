@@ -33,6 +33,7 @@ export function album(x = {}) {
 export function track(x = {}, privilege = {}) {
   return {
     id: sid(x.id),
+    subtitle: Array.isArray(x.alia) ? x.alia.join(' ') : '',
     name: x.name || t('未知歌曲'),
     artists: (x.ar || x.artists || []).map(artist),
     album: album(x.al || x.album || {}),

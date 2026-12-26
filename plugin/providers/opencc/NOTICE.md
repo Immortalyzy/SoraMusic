@@ -1,0 +1,1 @@
+The unchanged TSCharacters.txt conversion data is from OpenCC, distributed with opencc-python-reimplemented 0.1.7. See LICENSE.txt (Apache License 2.0), https://github.com/BYVoid/OpenCC and https://github.com/yichen0831/opencc-python. SoraMusic uses this table only for candidate retrieval.

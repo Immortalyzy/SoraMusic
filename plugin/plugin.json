@@ -2,19 +2,31 @@
   "id": "musicbridge",
   "name": "SoraMusic",
   "repository": "https://github.com/Immortalyzy/SoraMusic",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "minAppVersion": "3.1.0",
-  "description": "聚合本地、QQ 音乐和网易云歌单，按 QQ 音乐 → 网易云音乐 → YouTube Music 的顺序尝试播放。请先允许本机程序并配置账号授权。",
+  "description": "聚合搜索和歌单，支持本地、QQ 音乐和网易云，按 QQ 音乐 → 网易云音乐 → YouTube Music 的顺序尝试播放。请先允许本机程序并配置账号授权。",
   "main": "index.js",
   "icon": "icon.png",
   "playback": "stream",
   "permissions": { "network": [], "process": ["node"] },
   "settings": [
     {
+      "key": "expandEditions",
+      "type": "boolean",
+      "label": "搜索时展开重复发行",
+      "help": "默认折叠同一平台上信息一致的重复发行，右键主结果可查看全部版本。只改变展示，不自动切换到其他发行。"
+    },
+    {
+      "key": "onlyLocal",
+      "type": "boolean",
+      "label": "仅搜索本地",
+      "help": "开启后只搜索本机曲库与已缓存的歌单。关闭时会向 QQ 音乐和网易云发送搜索词。启用 YouTube 后可用 yt: 关键词单独搜索视频。"
+    },
+    {
       "key": "qqmusic",
       "type": "boolean",
       "label": "允许只读复用 QQ 音乐登录",
-      "help": "由 Node.js 读取本机 qqmusic 插件的登录状态，用于读取歌单和播放。保存后打开「发现 → 重新同步」。关闭时仅尝试公开音源。"
+      "help": "由 Node.js 读取本机 qqmusic 插件的登录状态，用于搜索、读取歌单和播放。保存后打开「发现 → 重新同步」。关闭时仅尝试公开音源。"
     },
     {
       "key": "netease",

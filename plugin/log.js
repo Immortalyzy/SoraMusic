@@ -1,6 +1,6 @@
 // YPM's file API is atomic replacement only. Keep each rewrite small and
 // use a fresh segment per plugin session to avoid clobbering earlier data.
-export function createLog(db, clock = Date.now) {
+export function createLog(db, clock = Date.now, lookup = id=>db[id]) {
   const session = clock().toString(36) + '-' + Math.random().toString(36).slice(2, 9)
   const latest = new Map()
   let seq = 0,
@@ -12,7 +12,7 @@ export function createLog(db, clock = Date.now) {
     current = null
   function emit(event, id, fields) {
     try {
-      const row = db[id]
+      const row = lookup(id)
       const time = new Date(clock())
       const date = new Date(+time - time.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
       if (day !== date || buffer.length >= 64000) {
@@ -65,7 +65,7 @@ export function createLog(db, clock = Date.now) {
     if (pending?.job === job && job.error) cancel('resolution_failed')
   }
   function own(t) {
-    return t?.source === 'musicbridge' && db[t.id]?.ids ? t.id : null
+    return t?.source === 'musicbridge' && lookup(t.id)?.ids ? t.id : null
   }
   function cancel(reason) {
     if (pending)

@@ -2,7 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { createHash, randomUUID } from 'node:crypto'
-import { dataRoot, provider, accountKey, probeAudio } from './adapter.mjs'
+import { store } from './paths.mjs'
+export { store } from './paths.mjs'
+import { provider, accountKey, probeAudio } from './adapter.mjs'
 
 const names = { qqmusic: 'QQ 音乐', netease: '网易云音乐' }
 const sources = Object.keys(names)
@@ -28,7 +30,6 @@ const safeCover = (s) =>
   )
     ? s
     : ''
-export const store = path.join(dataRoot, 'plugin-data', 'musicbridge', 'files', 'sora')
 const filename = (k) => path.join(store, k + '.json')
 function read(k, fallback) {
   try {
@@ -174,7 +175,7 @@ export async function parseLink(input) {
   }
   throw Error('请使用 QQ 音乐或网易云音乐的完整歌单链接')
 }
-function mapTrack(t, s) {
+export function mapTrack(t, s) {
   const title = clean(t.name),
     artist = (t.artists || [])
       .map((a) => clean(a.name))
@@ -337,13 +338,44 @@ function withDetails(c) {
   }
   return { ...c, details }
 }
+export function scopeKey(settings) {
+  return hash(
+    sources.map((s) => identityKey(s, settings) || s + (settings[s] ? '-empty' : '-off')).join('/'),
+  )
+}
+// Search raw items. Library grouping is intentionally left intact for existing queues.
+export function searchCatalog(settings) {
+  const local = read('local', [])
+  const cloud = sources
+    .map((s) => identityKey(s, settings))
+    .filter(Boolean)
+    .map((key) => read(key, null))
+    .filter(Boolean)
+    .map(withDetails)
+  const assigned = new Map()
+  assemble(local, cloud, assigned)
+  const seen = new Set()
+  const out = []
+  function push(t, category) {
+    const key = assigned.get(t)
+    const id = !seen.has(key) ? key : undefined
+    seen.add(key)
+    out.push({ ...t, id, local: true, category })
+  }
+  for (const p of local) for (const t of p.tracks) push(t, p.name)
+  for (const c of cloud) {
+    for (const t of c.likes) push(t, '我喜欢')
+    for (const p of c.playlists) for (const t of c.details[p.id] || []) push(t, p.name)
+  }
+  return out
+}
 export async function snapshot(settings, force = false, cachedOnly = false) {
   const data = await Promise.all(sources.map((s) => syncOne(s, settings, force, cachedOnly)))
   const cloud = data
     .filter((c) => c.key && c.key === identityKey(c.source, settings))
     .map(withDetails)
   const value = assemble(read('local', []), cloud)
-  return { ...value, notices: data.map((c) => c.notice).filter(Boolean) }
+  return { ...value, scope: scopeKey(settings), notices: data.map((c) => c.notice).filter(Boolean) }
 }
 export async function fetchPlaylist(settings, id, force) {
   const s = sources.find((v) => id.startsWith(v + '-'))
@@ -426,7 +458,7 @@ export function edit(op, args) {
     list.tracks.push(
       ...args.tracks
         .filter((t) => !list.tracks.some((x) => x.id === t.id))
-        .map((t) => ({ ...rowData(t), id: t.id })),
+        .map((t) => ({ ...rowData(t), id: t.id, ...(t.parts?.length ? { parts: t.parts } : {}) })),
     )
   else if (op === 'drop') {
     const assigned = new Map()

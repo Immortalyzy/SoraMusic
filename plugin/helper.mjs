@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { snapshot, fetchPlaylist, importList, edit } from './library.mjs'
-import { accountKey } from './adapter.mjs'
+import { migrate, migrationOptions } from './migration.mjs'
+import { accountKey, linkLegacyQQ, legacyStatus } from './adapter.mjs'
+import { runSearch } from './search.mjs'
 import { resolve } from './resolve.mjs'
 
 async function check(settings) {
@@ -13,6 +15,7 @@ async function check(settings) {
     if (settings[s] === true)
       messages.push(label + (accountKey(s) ? ' 已检测到登录信息' : ' 未检测到登录，请在原插件登录'))
   }
+  if (settings.qqmusic && legacyStatus()) messages.push('正在只读使用旧版 QQ 登录')
   if (settings.youtube === true) {
     try {
       await promisify(execFile)('yt-dlp', ['--ignore-config', '--version'], { timeout: 4500 })
@@ -26,6 +29,7 @@ async function check(settings) {
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n', () => process.exit(0))
 const attempts = []
 async function run({ op, args = {}, settings = {} }) {
+  if (op === 'search') return runSearch(args, settings)
   if (op === 'test') return check(settings)
   if (op === 'play') {
     const start = Date.now()
@@ -40,7 +44,16 @@ async function run({ op, args = {}, settings = {} }) {
     }, 55000).unref()
     return resolve(args, settings, attempts)
   }
-  if (op === 'snapshot') return snapshot(settings, args.force, args.cachedOnly)
+  if (op === 'snapshot')
+    return {
+      ...(await snapshot(settings, args.force, args.cachedOnly)),
+      migration: migrationOptions(settings),
+    }
+  if (op === 'migrate') return migrate(args.token)
+  if (op === 'legacyQQ') {
+    if (args.enable && settings.qqmusic !== true) throw Error('请先授权复用 QQ 登录')
+    return linkLegacyQQ(args.enable === true)
+  }
   if (op === 'detail') return fetchPlaylist(settings, args.id, args.force)
   if (op === 'import') return importList(args.input, args.name, settings)
   if (op === 'edit') return edit(args.action, args)

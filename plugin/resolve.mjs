@@ -1,3 +1,6 @@
+import { failureCache } from './failures.mjs'
+import { videos } from './search.mjs'
+import { parts, pairKey, source } from './recordings.mjs'
 import { route, match } from './router.mjs'
 import { provider, probeAudio } from './adapter.mjs'
 import { execFile } from 'node:child_process'
@@ -14,46 +17,51 @@ const valid = (k, id) =>
     : k === 'netease'
       ? /^\d{1,22}$/.test(id)
       : /^[a-zA-Z0-9]{8,24}$/.test(id))
-export async function resolve({ row, quality, stored = {} }, settings, attempts) {
+export async function resolve(
+  { row, quality, verified: stored = {}, learnedFor, rules = {}, only },
+  settings,
+  attempts,
+) {
+  const anchors = parts(row)
+  const retained = []
+  for (const p of anchors) {
+    if (!retained.some((q) => rules[pairKey(q.key, p.key)] === 'split')) retained.push(p)
+  }
+  const allowed = (s, id) => !retained.some((p) => rules[pairKey(p.key, s + ':' + id)] === 'split')
+  const trusted = learnedFor === JSON.stringify([row.name, row.artist, row.seconds, row.album])
+  // Old learned IDs predate version-aware matching. Recheck them on demand.
+  for (const [s, id] of Object.entries(row.ids)) {
+    if (!allowed(s, id) || !retained.some((p) => p.key === s + ':' + id)) delete row.ids[s]
+  }
+  row.parts = retained
+  const directVideo =
+    retained.length === 1 &&
+    source(retained[0]) === 'ytmusic' &&
+    !retained[0].topic &&
+    !retained[0].bound
   for (const k of ['qqmusic', 'netease', 'ytmusic'])
-    if (!row.ids[k] && valid(k, stored[k])) row.ids[k] = stored[k]
+    if (trusted && !row.ids[k] && valid(k, stored[k]) && allowed(k, stored[k]))
+      row.ids[k] = stored[k]
   const backend = {
-    enabled: (s) => s !== 'ytmusic' || settings.youtube === true,
+    failures: failureCache(settings),
+    forced: !!only,
+    enabled: (s) =>
+      (!directVideo || s === 'ytmusic') &&
+      (!only || s === only) &&
+      (s !== 'ytmusic' || settings.youtube === true),
     async find(s, row) {
       if (s === 'ytmusic') {
-        const query = 'ytsearch6:' + row.name + ' ' + row.artist.split(' / ')[0]
-        const { stdout } = await exec(
-          'yt-dlp',
-          [
-            '--ignore-config',
-            '--flat-playlist',
-            '--skip-download',
-            '--no-warnings',
-            '-J',
-            '--',
-            query,
-          ],
-          { timeout: 8500, maxBuffer: 4194304 },
-        )
-        const entries = (JSON.parse(stdout).entries || []).filter((v) => v && videoId.test(v.id))
-        // Prefer automatic music releases over other exact artist/title matches.
-        const topic = (v) => / - Topic$/i.test(v.channel || v.uploader || '')
-        entries.sort((a, b) => Number(topic(b)) - Number(topic(a)))
-        const candidates = entries.map((v) => ({
-          name: v.title || '',
-          id: v.id,
-          duration: v.duration * 1000,
-          artists: [{ name: (v.channel || v.uploader || '').replace(/ - Topic$/i, '') }],
-        }))
-        return match(row, candidates)?.id
+        const candidates = await videos(row.name + ' ' + row.artist.split(' / ')[0], 6)
+        return match(row, candidates, s, rules)?.id
       }
       const r = await provider(
         s,
         'search',
         { query: row.name + ' ' + row.artist.split(' / ')[0] },
         3200,
+        s === 'qqmusic' && settings.qqmusic === true,
       )
-      return match(row, r.tracks)?.id
+      return match(row, r.tracks, s, rules)?.id
     },
     async stream(s, id) {
       if (!valid(s, id)) abort('invalid')

@@ -1,6 +1,8 @@
 import { createLog } from './log.js'
+import { createSearch } from './search-ui.js'
 const db = Object.create(null)
-const history = createLog(db)
+const results = createSearch(rpc, db, track, settings)
+const history = createLog(db, Date.now, results.get)
 export function playback(event) {
   history.playback(event)
 }
@@ -10,14 +12,22 @@ export function nowPlaying(event) {
 const labels = { qqmusic: 'QQ 音乐', netease: '网易云音乐', ytmusic: 'YouTube Music' }
 const hint =
   '请允许 SoraMusic 运行本机程序，并安装支持 --use-env-proxy 的 Node.js（推荐 24.5 以上）'
-let lists = [],
+let migration = {},
+  lists = [],
   notices = [],
   loaded = 0,
+  lastRead = 0,
   lastSettings = '',
   loading = null
 function settings(values) {
   const enabled = (k) => (values ? values[k] : host.setting(k)) === 'true'
-  return { qqmusic: enabled('qqmusic'), netease: enabled('netease'), youtube: enabled('youtube') }
+  return {
+    qqmusic: enabled('qqmusic'),
+    netease: enabled('netease'),
+    youtube: enabled('youtube'),
+    onlyLocal: enabled('onlyLocal'),
+    expandEditions: enabled('expandEditions'),
+  }
 }
 async function rpc(op, args = {}, options = settings()) {
   let response
@@ -48,14 +58,24 @@ async function refresh(force = false, reload = false, cachedOnly = false) {
     notices = []
     loaded = 0
   }
-  if (!force && !reload && Date.now() - loaded < 60000) return
+  if (
+    !force &&
+    !reload &&
+    (Date.now() - loaded < 60000 ||
+      (cachedOnly && key === lastSettings && Date.now() - lastRead < 15000))
+  )
+    return
   loading = rpc('snapshot', { force, cachedOnly }, opts).then((value) => {
     for (const id of Object.keys(db)) delete db[id]
     Object.assign(db, value.db)
+    results.change(value.scope)
+    if (force) results.invalidate()
+    migration = value.migration || {}
     lists = value.lists
     notices = value.notices
     lastSettings = key
-    loaded = cachedOnly ? 0 : Date.now()
+    lastRead = Date.now()
+    loaded = cachedOnly ? 0 : lastRead
   })
   try {
     await loading
@@ -70,8 +90,12 @@ function track(r) {
     name: r.name,
     artists: r.artist.split(' / ').map((name) => ({ name, id: '' })),
     album: { id: '', name: r.album || r.category, imageUrl: r.cover },
-    duration: r.seconds * 1000,
-    description: last ? '最近解析：' + labels[last] : r.category,
+    duration: Math.round(r.seconds * 1000),
+    description: r.editions?.length
+      ? '右键查看 ' + (1 + r.editions.length) + ' 个发行版本'
+      : last
+        ? '最近解析：' + labels[last]
+        : r.category,
   }
 }
 function card(g) {
@@ -123,6 +147,15 @@ function render(status) {
     tabs: [
       { title: '重新同步', page: 'sync-' + Date.now() },
       { title: '导入歌单', page: 'import-' + Date.now() },
+      ...(migration.lists ? [{ title: '导入旧版歌单', page: 'migrate-' + Date.now() }] : []),
+      ...(migration.linked || migration.qq
+        ? [
+            {
+              title: migration.linked ? '断开旧版 QQ' : '连接旧版 QQ',
+              page: (migration.linked ? 'unlink-' : 'link-') + Date.now(),
+            },
+          ]
+        : []),
       ...(!sections.length ? [{ title: '首次使用说明', page: 'help-' + Date.now() }] : []),
     ],
   }
@@ -137,6 +170,48 @@ export async function browse({ page } = {}) {
     await refresh(true)
     status = syncWarning() || '已刷新歌单'
     host.cache.invalidate(['home', 'library', 'playlist', 'browse/import'])
+  } else if (page?.startsWith('migrate-')) {
+    const plan = await rpc('migrate')
+    const summary =
+      '新增 ' +
+      plan.lists +
+      ' 个歌单、' +
+      plan.added +
+      ' 条曲目，保留当前目录中 ' +
+      plan.conflicts +
+      ' 条冲突记录。'
+    if (!plan.added && !plan.lists) status = '没有需要补入的曲目。' + summary
+    else if (
+      await host.ui.dialog({
+        title: '补入旧版歌单？',
+        message: summary + '可能重新加入你已删除的歌曲。操作前会备份当前歌单。',
+        confirmText: '备份并导入',
+        cancelText: '取消',
+      })
+    ) {
+      await rpc('migrate', { token: plan.token })
+      lastRead = loaded = 0
+      results.invalidate()
+      host.cache.invalidate(['home', 'library', 'playlist'])
+      status = summary
+    } else status = '已取消导入'
+  } else if (page?.startsWith('link-') || page?.startsWith('unlink-')) {
+    const enable = page.startsWith('link-')
+    if (
+      await host.ui.dialog({
+        title: enable ? '连接旧版 QQ 音乐登录？' : '断开旧版 QQ 音乐登录？',
+        message: enable
+          ? '仅在当前 QQ 插件没有登录时，只读使用原 YesPlayMusic 的 QQ 会话。不会复制凭据。新版登录或切换账号后自动停止。'
+          : '不会退出原插件的账号。',
+        confirmText: '确认',
+        cancelText: '取消',
+      })
+    ) {
+      status = await rpc('legacyQQ', { enable })
+      results.invalidate()
+      host.cache.invalidate(['home', 'library', 'playlist', 'stream'])
+      await refresh(true, true)
+    } else status = '已取消'
   } else if (page?.startsWith('help-')) {
     status = guide
   } else if (page === 'import' || page?.startsWith('import-')) {
@@ -152,7 +227,8 @@ export async function browse({ page } = {}) {
       })
     ) {
       status = await rpc('import', { input, name })
-      loaded = 0
+      lastRead = loaded = 0
+      results.invalidate()
       host.cache.invalidate(['home', 'library', 'playlist'])
     } else status = '已取消导入'
   } else return home()
@@ -166,6 +242,20 @@ export async function playlists() {
 }
 export async function playlist({ id }) {
   await refresh(false, false, true)
+  if (id.startsWith('editions-')) {
+    const row = results.get(id.slice('editions-'.length))
+    if (!row?.editions?.length) throw Error('请重新搜索以加载发行列表')
+    const tracks = [row, ...row.editions].map(track)
+    return {
+      id,
+      name: row.name + ' · 全部发行',
+      description: '按专辑和时长选择，不自动跨发行切换',
+      fixed: true,
+      mine: false,
+      trackCount: tracks.length,
+      tracks,
+    }
+  }
   let g = lists.find((p) => p.id === id)
   if (g?.source) {
     const warning = await rpc('detail', { id })
@@ -196,41 +286,26 @@ export async function library({ kind = 'tracks', offset = 0 } = {}) {
   return kind === 'tracks' ? page(Object.values(db), offset) : { [kind]: [], more: false }
 }
 export async function search({ query = '', kind = 'tracks', offset = 0 }) {
-  await refresh()
-  const rows = Object.values(db)
-  const words = query.toLowerCase().trim().split(/\s+/)
-  if (kind === 'playlists')
-    return {
-      playlists: lists
-        .filter((g) => words.every((w) => g.name.toLowerCase().includes(w)))
-        .map(card),
-      more: false,
-    }
-  if (kind !== 'tracks') return { [kind]: [], more: false }
-  const score = (t) =>
-    words.reduce(
-      (n, w) =>
-        n +
-        (t.name.toLowerCase() === w
-          ? 8
-          : t.name.toLowerCase().includes(w)
-            ? 4
-            : t.artist.toLowerCase().includes(w)
-              ? 2
-              : 0),
-      0,
-    )
-  const hits = rows.filter((t) =>
-    words.every((w) => [t.name, t.artist, t.album, t.category].join(' ').toLowerCase().includes(w)),
+  if (!query.trim()) return { [kind]: [], more: false }
+  if (kind !== 'tracks' && kind !== 'playlists') return { [kind]: [], more: false }
+  if (
+    !lastSettings ||
+    lastSettings !== JSON.stringify(settings()) ||
+    kind === 'playlists' ||
+    (!offset && Date.now() - loaded >= 60000)
   )
-  return page(
-    hits.sort((a, b) => score(b) - score(a)),
-    offset,
-  )
+    await refresh(false, false, true)
+  if (kind === 'tracks') return results.search(query.trim(), offset)
+  const words = query.trim().toLowerCase().split(/\s+/)
+  return {
+    playlists: lists.filter((g) => words.every((w) => g.name.toLowerCase().includes(w))).map(card),
+    more: false,
+  }
 }
 async function edit(action, args) {
   const id = await rpc('edit', { ...args, action })
   loaded = 0
+  results.invalidate()
   host.cache.invalidate(['home', 'library', 'playlist', 'browse'])
   await refresh()
   if (id) return card(lists.find((g) => g.id === id))
@@ -245,8 +320,8 @@ export async function deletePlaylist({ id }) {
   return edit('remove', { id })
 }
 export async function addToPlaylist({ id, trackIds }) {
-  await refresh()
-  const tracks = trackIds.map((i) => db[i])
+  await refresh(false, false, true)
+  const tracks = trackIds.map(results.get)
   if (tracks.some((t) => !t)) throw Error('未找到曲目，请先在本音源打开原歌单')
   return edit('add', { id, tracks })
 }
@@ -254,14 +329,27 @@ export async function removeFromPlaylist({ id, trackIds }) {
   return edit('drop', { id, trackIds })
 }
 const inflight = new Map()
-async function resolve(id, quality) {
+async function resolve(id, quality, row) {
   const job = history.begin(id, quality)
   let result,
     stored,
     stage = 'helper_start'
   try {
     stored = host.storage.get('ids:' + id) || {}
-    result = await rpc('play', { row: db[id], quality, stored })
+    const pinned = results.take(id)
+    const only = pinned?.key.split(':')[0]
+    const chosen = pinned
+      ? { ...row, ids: { [only]: pinned.key.slice(only.length + 1) }, parts: [pinned] }
+      : row
+    result = await rpc('play', {
+      row: chosen,
+      quality,
+      stored,
+      verified: host.storage.get('validIds:' + id),
+      only,
+      rules: results.policy(),
+      learnedFor: host.storage.get('learnedFor:' + id),
+    })
   } catch (e) {
     history.finish(job, null, stage)
     throw e
@@ -277,33 +365,37 @@ async function resolve(id, quality) {
       ),
       { code: 'unavailable' },
     )
-  if (Object.keys(result.learned).length)
+  if (Object.keys(result.learned).length) {
+    const signature = JSON.stringify([row.name, row.artist, row.seconds, row.album])
+    const validated = host.storage.get('learnedFor:' + id) === signature
     host.storage.set('ids:' + id, { ...stored, ...result.learned })
+    host.storage.set('validIds:' + id, {
+      ...(validated ? host.storage.get('validIds:' + id) : {}),
+      ...result.learned,
+    })
+    host.storage.set('learnedFor:' + id, signature)
+  }
   host.storage.set('last:' + id, result.source)
   return result.audio
 }
 export async function stream({ id, quality = 'high' }) {
-  if (!db[id]?.ids || lastSettings !== JSON.stringify(settings())) await refresh(false, true, true)
-  if (!db[id]?.ids) throw new Error('曲目编号无效')
+  if (!results.get(id)?.ids || lastSettings !== JSON.stringify(settings()))
+    await refresh(false, true, true)
+  const row = results.get(id)
+  if (!row?.ids) throw new Error('曲目信息已过期，请重新搜索或打开原歌单')
   const k = id + ':' + quality
   if (!inflight.has(k))
     inflight.set(
       k,
-      resolve(id, quality).finally(() => inflight.delete(k)),
+      resolve(id, quality, row).finally(() => inflight.delete(k)),
     )
   return inflight.get(k)
 }
-export function trackMenu() {
-  return [{ id: 'source-info', title: '查看音源顺序和最近解析结果' }]
+export function trackMenu({ track }) {
+  return results.menu(track.id)
 }
-export function menuAction({ id, track }) {
-  if (id !== 'source-info') return
-  const last = host.storage.get('last:' + track.id)
-  return {
-    toast:
-      'QQ 音乐 → 网易云音乐' +
-      (settings().youtube ? ' → YouTube Music' : '') +
-      ' · ' +
-      (last ? '上次解析：' + labels[last] : '尚未解析'),
-  }
+export async function menuAction({ id, track }) {
+  if (!results.get(track.id) || lastSettings !== JSON.stringify(settings()))
+    await refresh(false, true, true)
+  return results.act(id, track.id)
 }
