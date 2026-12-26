@@ -22,7 +22,7 @@
 
 1. 安装 [YesPlayMusic](https://github.com/qier222/YesPlayMusic) 3.1.0 或更新版本和 [Node.js](https://nodejs.org/) 。推荐 Node.js 24.5 以上，需支持 `node --use-env-proxy`。可选安装 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 及其推荐的 JavaScript 运行环境。
 2. 在「设置 → 插件 → 安装插件」粘贴 `Immortalyzy/SoraMusic`。也可以从 [Releases](https://github.com/Immortalyzy/SoraMusic/releases/latest) 下载 ZIP，解压后从本地文件夹安装。请使用完整安装包，单个 plugin.json 链接不包含本机助手。
-3. 在 SoraMusic 菜单勾选「允许运行本机程序」，按应用提示重新加载插件。打开插件设置，点「测试连接」检查 Node.js、已勾选账号的本机登录状态和可选的 yt-dlp。此检查不能保证会员有效或某一首歌有版权。
+3. 在 SoraMusic 菜单勾选「允许运行本机程序」，按应用提示重新加载插件。打开插件设置，点「测试连接」检查 Node.js、已勾选账号的本机登录状态和可选的 yt-dlp。启用 QQ 登录时，测试连接和手动同步还会向 QQ 校验会话。此检查不能保证会员有效或某一首歌有版权。
 4. 在左下角切换到 SoraMusic。首次安装不附带任何歌曲，两个账号授权和 YouTube 选项均默认关闭。下方两种方式可以同时使用。
 
 ## 从旧版升级

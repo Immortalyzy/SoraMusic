@@ -221,3 +221,30 @@ test('later pages extend an existing edition group without repeating its visible
   assert.equal(second.shown[0].id, first.rows[0].id)
   assert.equal(second.shown[0].editions[0].ids.netease, '99')
 })
+
+test('invalid QQ login is reported without deleting or replacing session data', (t) => {
+  const { go } = fixture(t)
+  const state = { account: { id: 'test' }, session: { musickey: 'SYNTHETIC-ONLY' } }
+  go.save(go.storage, state)
+  const plugin = path.resolve(go.files, '../../../../plugins/musicbridge/helper.mjs')
+  const check = (code) => {
+    const stub =
+      'globalThis.fetch=async()=>new Response(JSON.stringify({req_0:{code:' +
+      code +
+      ',data:{info:{nick:"test"}}}}))'
+    const r = spawnSync(
+      process.execPath,
+      ['--import', 'data:text/javascript,' + encodeURIComponent(stub), plugin],
+      {
+        input: JSON.stringify({ op: 'test', args: { verify: true }, settings: { qqmusic: true } }),
+        encoding: 'utf8',
+        timeout: 5000,
+      },
+    )
+    assert.equal(r.status, 0)
+    return JSON.parse(r.stdout).value
+  }
+  assert.match(check(1000), /登录失效/)
+  assert.match(check(0), /已检测到登录/)
+  assert.deepEqual(JSON.parse(fs.readFileSync(go.storage)), state)
+})

@@ -263,3 +263,16 @@ export async function likes() {
   )
   return rows.map(model.track)
 }
+
+// Same read-only check as the QQ plugin. No refresh, login or session mutation.
+export async function loginStatus() {
+  requireAccount()
+  const data = await cgi(
+    'music.UserInfo.userInfoServer',
+    'GetLoginUserInfo',
+    {},
+    { platform: 'android' },
+  )
+  const info = data.info || data.userInfo || data.user
+  return !!(info && (info.nick || info.nickname || info.logo || info.uin))
+}

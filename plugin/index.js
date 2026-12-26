@@ -46,7 +46,7 @@ async function rpc(op, args = {}, options = settings()) {
   return response.value
 }
 export async function testConnection({ settings: values }) {
-  return rpc('test', {}, settings(values))
+  return rpc('test', { verify: true }, settings(values))
 }
 async function refresh(force = false, reload = false, cachedOnly = false) {
   while (loading) await loading

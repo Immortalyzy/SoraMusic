@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
+import { accountGeneration } from './adapter.mjs'
 import { store } from './paths.mjs'
 import { scopeKey } from './library.mjs'
 
@@ -11,7 +12,10 @@ export function failureCache(
   settings,
   { folder = path.join(store, 'recent-failures'), now = Date.now } = {},
 ) {
-  const scope = scopeKey(settings)
+  const scope = [
+    scopeKey(settings),
+    ...['qqmusic', 'netease'].map((s) => (settings[s] === true ? accountGeneration(s) : null)),
+  ]
   function file(source, id, row) {
     const tag = id || [
       row.name,

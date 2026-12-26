@@ -72,6 +72,11 @@ function fingerprint(values) {
   return crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 20)
 }
 export const accountKey = (name) => fingerprint(readState(name))
+// Invalidate short-lived failures after a login transition, even for the same account.
+export function accountGeneration(name) {
+  const state = readState(name)
+  return [state.epoch, name === 'qqmusic' && legacyStatus()]
+}
 const get = () => scope.getStore()
 // This adapter only runs in the helper process. Never persist or return account data.
 globalThis.host = {
@@ -99,7 +104,10 @@ export function provider(name, operation, arg, timeout = 6500, access = false, e
   const api = { qqmusic, netease }[name]
   if (
     !Object.hasOwn(keys, name) ||
-    !['search', 'stream', 'playlist', 'playlists', 'likes'].includes(operation)
+    !(
+      ['search', 'stream', 'playlist', 'playlists', 'likes'].includes(operation) ||
+      (name === 'qqmusic' && operation === 'loginStatus')
+    )
   )
     throw Error('operation')
   const values = access ? readState(name) : new Map()
